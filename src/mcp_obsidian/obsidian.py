@@ -1,3 +1,4 @@
+import json
 import re
 import requests
 import urllib.parse
@@ -143,9 +144,13 @@ class Obsidian():
         except Exception as e:
             # The Local REST API requires fully qualified heading paths like
             # "Outer::Inner". If the caller passed a bare heading name and the
-            # server replied with 40080 invalid-target, try to auto-qualify by
-            # parsing the file's heading hierarchy. See issue #125.
-            if target_type != "heading" or "::" in target or "Error 40080" not in str(e):
+            # server replied with 40080 invalid-target (Local REST API 3.x/4.x)
+            # or 40400 "could not resolve heading target" (5.x URL targeting),
+            # try to auto-qualify by parsing the file's heading hierarchy.
+            # See issue #125.
+            if target_type != "heading" or "::" in target or not any(
+                code in str(e) for code in ("Error 40080", "Error 40400")
+            ):
                 raise
 
             try:
@@ -165,21 +170,44 @@ class Obsidian():
             raise
 
     def _patch_content_raw(self, filepath: str, operation: str, target_type: str, target: str, content: str) -> Any:
-        url = f"{self.get_base_url()}/vault/{filepath}"
+        # The target is addressed with URL path elements
+        # (/vault/<file>/heading/Outer/Inner, /block/<id>, /frontmatter/<field>).
+        # Local REST API 5.x rejects the older Target-Type/Target headers
+        # unless 'Markdown-Patch-Version: 1' is sent, and that form is removed
+        # in 6.0. Each path segment is percent-encoded on its own, so a
+        # heading containing '/' stays one segment.
+        if target_type == "heading":
+            segments = target.split("::")
+        else:
+            segments = [target]
+        target_path = "/".join(urllib.parse.quote(s, safe="") for s in segments)
+        url = f"{self.get_base_url()}/vault/{filepath}/{urllib.parse.quote(target_type, safe='')}/{target_path}"
 
-        # NOTE: The Local REST API rejects 'text/markdown; charset=utf-8' on
-        # PATCH (error 40012) — its PATCH parser only accepts the plain
-        # 'text/markdown' form. We still send the body as utf-8 bytes so the
-        # encoding is unambiguous on the wire.
+        if target_type == "frontmatter":
+            # A frontmatter value is JSON-typed. Content that parses as JSON
+            # (number, bool, list, object, quoted string) is sent as-is;
+            # anything else is sent as a JSON string.
+            try:
+                json.loads(content)
+                body = content
+            except ValueError:
+                body = json.dumps(content, ensure_ascii=False)
+            content_type = 'application/json'
+        else:
+            body = content
+            # NOTE: The Local REST API rejects 'text/markdown; charset=utf-8' on
+            # PATCH (error 40012) — its PATCH parser only accepts the plain
+            # 'text/markdown' form. We still send the body as utf-8 bytes so the
+            # encoding is unambiguous on the wire.
+            content_type = 'text/markdown'
+
         headers = self._get_headers() | {
-            'Content-Type': 'text/markdown',
+            'Content-Type': content_type,
             'Operation': operation,
-            'Target-Type': target_type,
-            'Target': urllib.parse.quote(target)
         }
 
         def call_fn():
-            response = requests.patch(url, headers=headers, data=content.encode("utf-8"), verify=self.verify_ssl, timeout=self.timeout)
+            response = requests.patch(url, headers=headers, data=body.encode("utf-8"), verify=self.verify_ssl, timeout=self.timeout)
             response.raise_for_status()
             return None
 

@@ -110,10 +110,9 @@ def test_bare_heading_unique_match_autoqualifies():
 
         assert mock_patch.call_count == 2
         mock_get.assert_called_once_with("f.md")
-        # Second call must carry the qualified target (URL-quoted)
-        second_headers = mock_patch.call_args_list[1].kwargs["headers"]
-        # urllib.parse.quote(...) escapes the colons too; check the underlying decoded value
-        assert "Outer" in second_headers["Target"] and "bersicht" in second_headers["Target"]
+        # Second call must carry the qualified target as URL path segments
+        second_url = mock_patch.call_args_list[1].args[0]
+        assert second_url.endswith("/vault/f.md/heading/Outer/%C3%9Cbersicht")
 
 
 def test_bare_heading_case_insensitive_match():
