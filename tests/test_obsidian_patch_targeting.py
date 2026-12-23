@@ -88,3 +88,9 @@ def test_bare_heading_autoqualifies_on_40400():
 
     assert mock_patch.call_count == 2
     assert mock_patch.call_args_list[1].args[0].endswith("/vault/f.md/heading/Doc/Section")
+
+
+def test_heading_levels_in_content_are_sent_unchanged():
+    """The plugin resolves levels relative to the target, so we must not alter them."""
+    call = _call("heading", "Outer::Inner", content="# Child\n\ntext\n")
+    assert call.kwargs["data"] == b"# Child\n\ntext\n"

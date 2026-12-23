@@ -271,7 +271,14 @@ class PatchContentToolHandler(ToolHandler):
                    },
                    "content": {
                        "type": "string",
-                       "description": "Content to insert"
+                       "description": (
+                           "Content to insert. For target_type='heading' with Local REST "
+                           "API 5.x, heading levels are relative to the target heading: '#' "
+                           "becomes a direct child, '##' a grandchild. E.g. under a '##' "
+                           "target, write '# Title' to get '### Title'. A sibling of the "
+                           "target cannot be written this way; append it to the parent "
+                           "heading instead."
+                       )
                    }
                },
                "required": ["filepath", "operation", "target_type", "target", "content"]
