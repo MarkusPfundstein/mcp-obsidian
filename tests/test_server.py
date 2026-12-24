@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from collections.abc import Awaitable
 from typing import TypeVar
 from unittest.mock import MagicMock, patch
@@ -67,3 +68,29 @@ def test_call_tool_wraps_handler_exception():
     with patch("mcp_obsidian.server.get_tool_handler", return_value=handler):
         with pytest.raises(RuntimeError, match="Caught Exception. Error: bad args"):
             _run(server.call_tool("tool", {}))
+
+
+def test_call_tool_does_not_block_event_loop():
+    started, release = threading.Event(), threading.Event()
+    released = []
+
+    def slow_tool(_arguments):
+        started.set()
+        # Times out if the event loop is stuck until this returns.
+        released.append(release.wait(2))
+        return []
+
+    handler = MagicMock()
+    handler.run_tool.side_effect = slow_tool
+
+    async def scenario():
+        call = asyncio.create_task(server.call_tool("tool", {}))
+        while not started.is_set():
+            await asyncio.sleep(0.01)
+        release.set()
+        await call
+
+    with patch("mcp_obsidian.server.get_tool_handler", return_value=handler):
+        _run(scenario())
+
+    assert released == [True]

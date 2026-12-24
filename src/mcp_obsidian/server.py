@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from collections.abc import Sequence
@@ -76,7 +77,8 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent | ImageCo
         raise ValueError(f"Unknown tool: {name}")
 
     try:
-        return tool_handler.run_tool(arguments)
+        # The handlers make blocking HTTP requests, so run them in a worker thread.
+        return await asyncio.to_thread(tool_handler.run_tool, arguments)
     except Exception as e:
         logger.error(str(e))
         raise RuntimeError(f"Caught Exception. Error: {str(e)}")
